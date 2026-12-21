@@ -459,7 +459,7 @@ Photorealistic result.`;
       image: [selfieFile, wigFile],
       mask: maskFile,
       prompt,
-      quality: 'high',
+      quality: 'medium',
       size: layout.size,
       output_format: 'png',
     });
