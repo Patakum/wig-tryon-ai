@@ -13,11 +13,9 @@ import { isFakeProviders } from '@/src/lib/fake-providers';
 import { segmentFace, segmentHair } from '@/src/lib/replicate';
 import {
   buildCanvasImage,
-  buildCompositeMask,
   buildWigZone,
   compositeHairOntoOriginal,
   computeCanvasLayout,
-  cropGeneratedToContent,
   fetchWithRetry,
   loadBinaryMask,
   orientImage,
@@ -426,11 +424,7 @@ export async function runGeneration(generationId: string): Promise<void> {
 
     // The editable area comes from the face, not from the old hair, so a long
     // wig fits on short hair and braids do not limit the new style.
-    const { zone, reach, protect } = await buildWigZone({
-      hairOld,
-      face,
-      layout,
-    });
+    const { zone } = await buildWigZone({ hairOld, face, layout });
 
     const [canvasBuffer, editMask, wigPng] = await Promise.all([
       buildCanvasImage(contentBuffer, layout),
@@ -473,25 +467,15 @@ Photorealistic result.`;
       throw new Error('OpenAI returned no image data.');
     }
 
-    // Keep the model's hair but restore every other pixel from the original
-    // photo. The new hair is located by segmenting the generated image.
+    // Take the model's pixels across the whole edit zone (so the wig arrives
+    // complete, not only where a segmentation guesses "hair") and restore every
+    // other pixel from the original photo.
     const generated = Buffer.from(base64, 'base64');
-    const hairNewUrl = await segmentHair(
-      await toJpegDataUri(await cropGeneratedToContent(generated, layout)),
-    );
-    const hairNew = await loadBinaryMask(hairNewUrl, layout);
-    const compositeMask = await buildCompositeMask({
-      hairOld,
-      hairNew,
-      reach,
-      protect,
-      layout,
-    });
 
     const finalImage = await compositeHairOntoOriginal({
       original: contentBuffer,
       generated,
-      hairGray: await toCanvasMask(compositeMask, layout),
+      hairGray: await toCanvasMask(zone, layout, 0.012),
       layout,
       outputWidth: Math.min(layout.contentWidth, oriented.width),
     });
