@@ -198,7 +198,7 @@ export async function buildWigZone(params: {
   hairOld: Buffer;
   face: Buffer;
   layout: CanvasLayout;
-}): Promise<{ zone: Buffer; box: Box }> {
+}): Promise<{ zone: Buffer; reach: Buffer; protect: Buffer; box: Box }> {
   const { hairOld, face, layout } = params;
   const w = layout.contentWidth;
   const h = layout.contentHeight;
@@ -216,7 +216,11 @@ export async function buildWigZone(params: {
   const crownBottom = box.y1 + 0.15 * fh;
   const curtainBottom = Math.min(h, box.y1 + 2.2 * fh);
   // Neck and chest right under the chin are never hair, even on long wigs.
-  const neckHalfWidth = 0.3 * fw;
+  // Kept narrow so braids or strands hanging next to the neck can still be removed.
+  const neckHalfWidth = 0.22 * fw;
+  // How far pasted hair may reach. Wider than the edit zone so long, voluminous
+  // hair is not clipped into straight, blocky edges.
+  const reachBottom = Math.min(h, box.y1 + 3 * fh);
 
   const geometry = Buffer.alloc(w * h, 0);
   for (let y = 0; y < h; y++) {
@@ -237,51 +241,64 @@ export async function buildWigZone(params: {
 
   const [oldHair, faceGuard] = await Promise.all([
     growMask(hairOld, w, h, w * 0.01),
-    growMask(face, w, h, fw * 0.03),
+    // Tight around the face so hair strands right beside it can still change.
+    growMask(face, w, h, fw * 0.012),
   ]);
 
   // Old hair outside this looser box is treated as a segmentation mistake.
   const looseTop = crownTop;
   const looseBottom = curtainBottom;
   const zone = Buffer.alloc(w * h, 0);
+  const reach = Buffer.alloc(w * h, 0);
+  const protect = Buffer.alloc(w * h, 0);
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const i = y * w + x;
       const dx = Math.abs(x - cx);
+      const inNeckStrip = y > crownBottom && dx < neckHalfWidth;
+      protect[i] = faceGuard[i] || inNeckStrip ? 255 : 0;
+
       const looseOldHair =
         oldHair[i] && dx <= 1.8 * fw && y >= looseTop && y <= looseBottom;
-      const inNeckStrip = y > crownBottom && dx < neckHalfWidth;
-      zone[i] =
-        (geometry[i] || looseOldHair) && !faceGuard[i] && !inNeckStrip ? 255 : 0;
+      zone[i] = (geometry[i] || looseOldHair) && !protect[i] ? 255 : 0;
+
+      const inReach = y >= crownTop && y <= reachBottom && dx <= 1.9 * fw;
+      reach[i] = inReach && !protect[i] ? 255 : 0;
     }
   }
 
-  return { zone, box };
+  return { zone, reach, protect, box };
 }
 
 /**
  * The pixels that may be taken from the generated image: the old hair plus
- * the new hair, limited to the zone. Everything else keeps the original photo.
+ * the new hair, limited to `reach` (which excludes the face and the neck).
+ * Everything else keeps the original photo. The mask is smoothed so edges
+ * follow hair rather than the blocky outline of a segmentation mask.
  */
 export async function buildCompositeMask(params: {
   hairOld: Buffer;
   hairNew: Buffer;
-  zone: Buffer;
+  reach: Buffer;
+  protect: Buffer;
   layout: CanvasLayout;
 }): Promise<Buffer> {
-  const { hairOld, hairNew, zone, layout } = params;
+  const { hairOld, hairNew, reach, protect, layout } = params;
   const w = layout.contentWidth;
   const h = layout.contentHeight;
 
   const union = Buffer.alloc(w * h, 0);
   for (let i = 0; i < union.length; i++) {
-    union[i] = hairOld[i] || hairNew[i] ? 255 : 0;
+    union[i] = (hairOld[i] || hairNew[i]) && reach[i] ? 255 : 0;
   }
 
+  // Grow to cover hair edges, then round off jagged corners.
   const grown = await growMask(union, w, h, w * 0.008, 60);
+  const smooth = await growMask(grown, w, h, w * 0.006, 128);
+
   const mask = Buffer.alloc(w * h, 0);
   for (let i = 0; i < mask.length; i++) {
-    mask[i] = grown[i] && zone[i] ? 255 : 0;
+    mask[i] = smooth[i] && !protect[i] ? 255 : 0;
   }
 
   return mask;
@@ -294,7 +311,7 @@ export async function buildCompositeMask(params: {
 export async function toCanvasMask(
   mask: Buffer,
   layout: CanvasLayout,
-  featherRatio = 0.006,
+  featherRatio = 0.01,
 ): Promise<Buffer> {
   const { data } = await sharp(mask, {
     raw: { width: layout.contentWidth, height: layout.contentHeight, channels: 1 },

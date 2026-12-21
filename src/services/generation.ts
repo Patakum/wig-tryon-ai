@@ -426,7 +426,11 @@ export async function runGeneration(generationId: string): Promise<void> {
 
     // The editable area comes from the face, not from the old hair, so a long
     // wig fits on short hair and braids do not limit the new style.
-    const { zone } = await buildWigZone({ hairOld, face, layout });
+    const { zone, reach, protect } = await buildWigZone({
+      hairOld,
+      face,
+      layout,
+    });
 
     const [canvasBuffer, editMask, wigPng] = await Promise.all([
       buildCanvasImage(contentBuffer, layout),
@@ -479,7 +483,8 @@ Photorealistic result.`;
     const compositeMask = await buildCompositeMask({
       hairOld,
       hairNew,
-      zone,
+      reach,
+      protect,
       layout,
     });
 
