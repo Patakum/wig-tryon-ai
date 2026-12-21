@@ -11,7 +11,8 @@ import { throwApiError } from '@/src/lib/api/errors';
  *   REPLICATE_HAIR_SEGMENTATION_INPUT        JSON merged into the model input.
  *                                            Default targets grounded_sam.
  *   REPLICATE_HAIR_MASK_OUTPUT_INDEX         Which item of an array output is
- *                                            the white-on-black hair mask.
+ *                                            the white-on-black hair mask
+ *                                            (default 2, grounded_sam's mask.jpg).
  *
  * The mask must be a grayscale image where white = hair, black = background.
  */
@@ -20,6 +21,9 @@ const DEFAULT_MODEL_INPUT: Record<string, unknown> = {
   negative_mask_prompt: 'face, skin, ears, neck',
   adjustment_factor: 0,
 };
+
+// grounded_sam returns [annotated, negative annotated, mask, inverted mask].
+const DEFAULT_MASK_OUTPUT_INDEX = 2;
 
 function getModel(): `${string}/${string}:${string}` {
   const model = process.env.REPLICATE_HAIR_SEGMENTATION_MODEL;
@@ -82,7 +86,9 @@ export async function segmentHair(imageUrl: string): Promise<string> {
     input: { ...getExtraInput(), image: imageUrl },
   });
 
-  const index = Number(process.env.REPLICATE_HAIR_MASK_OUTPUT_INDEX ?? 0);
+  const index = Number(
+    process.env.REPLICATE_HAIR_MASK_OUTPUT_INDEX || DEFAULT_MASK_OUTPUT_INDEX,
+  );
   const item = Array.isArray(output) ? output[index] : output;
   const maskUrl = outputItemToUrl(item);
 
