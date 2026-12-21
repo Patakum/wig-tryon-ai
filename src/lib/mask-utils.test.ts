@@ -2,10 +2,58 @@ import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import {
   buildCanvasImage,
+  buildWigZone,
   compositeHairOntoOriginal,
   computeCanvasLayout,
+  maskBoundingBox,
   toOpenAiMask,
 } from '@/src/lib/mask-utils';
+
+function rectMask(
+  w: number,
+  h: number,
+  rect: { x0: number; y0: number; x1: number; y1: number },
+) {
+  const mask = Buffer.alloc(w * h, 0);
+  for (let y = rect.y0; y <= rect.y1; y++) {
+    mask.fill(255, y * w + rect.x0, y * w + rect.x1 + 1);
+  }
+  return mask;
+}
+
+describe('wig zone', () => {
+  const layout = computeCanvasLayout(1000, 1000);
+  const w = layout.contentWidth;
+  const h = layout.contentHeight;
+  // A 200x260 "face" in the middle of the upper half.
+  const face = rectMask(w, h, { x0: 400, x1: 600, y0: 200, y1: 460 });
+  const at = (mask: Buffer, x: number, y: number) => mask[y * w + x];
+
+  it('finds the face box and ignores stray pixels', () => {
+    const noisy = Buffer.from(face);
+    noisy[5 * w + 5] = 255;
+
+    expect(maskBoundingBox(noisy, w, h)).toEqual({ x0: 400, x1: 600, y0: 200, y1: 460 });
+    expect(maskBoundingBox(Buffer.alloc(w * h), w, h)).toBeNull();
+  });
+
+  it('gives room for long hair beside the face even when the old hair is tiny', async () => {
+    const tinyOldHair = rectMask(w, h, { x0: 420, x1: 580, y0: 150, y1: 190 });
+    const { zone } = await buildWigZone({ hairOld: tinyOldHair, face, layout });
+
+    expect(at(zone, 500, 330)).toBe(0); // the face is never edited
+    expect(at(zone, 350, 330)).toBe(255); // beside the face
+    expect(at(zone, 350, 700)).toBe(255); // long hair falls to the chest
+    expect(at(zone, 500, 120)).toBe(255); // crown above the old hair
+    expect(at(zone, 500, 700)).toBe(0); // chest under the chin stays untouched
+  });
+
+  it('fails clearly when no face is found', async () => {
+    await expect(
+      buildWigZone({ hairOld: Buffer.alloc(w * h), face: Buffer.alloc(w * h), layout }),
+    ).rejects.toThrow('No face detected');
+  });
+});
 
 describe('computeCanvasLayout', () => {
   it('uses a portrait canvas for tall photos and keeps the aspect ratio', () => {

@@ -90,14 +90,13 @@ export function buildCanvasImage(
     .toBuffer();
 }
 
-async function fetchMaskBuffer(maskUrl: string): Promise<Buffer> {
+/** fetch that retries transient network failures and 5xx responses. */
+export async function fetchWithRetry(url: string): Promise<Response> {
   for (let attempt = 1; ; attempt++) {
     try {
-      const response = await fetch(maskUrl);
-      if (!response.ok) {
-        throw new Error(`Failed to fetch segmentation mask (${response.status})`);
-      }
-      return Buffer.from(await response.arrayBuffer());
+      const response = await fetch(url);
+      if (response.status < 500) return response;
+      throw new Error(`Fetch failed (${response.status})`);
     } catch (err) {
       if (attempt >= 3) throw err;
       await new Promise((resolve) => setTimeout(resolve, 1000 * attempt));
@@ -105,48 +104,231 @@ async function fetchMaskBuffer(maskUrl: string): Promise<Buffer> {
   }
 }
 
+async function fetchMaskBuffer(maskUrl: string): Promise<Buffer> {
+  const response = await fetchWithRetry(maskUrl);
+  if (!response.ok) {
+    throw new Error(`Failed to fetch segmentation mask (${response.status})`);
+  }
+  return Buffer.from(await response.arrayBuffer());
+}
+
+export type Box = { x0: number; y0: number; x1: number; y1: number };
+
 /**
- * Fetches a segmentation mask (white = hair) and returns a single-channel
- * raw grayscale buffer at canvas size. The mask is binarised, grown by
- * `growRatio` of the image width so the new hairstyle has room to sit, then
- * feathered. Padding areas are always 0 (never edited).
+ * Fetches a segmentation mask (white = region) and returns it binarised
+ * (0 / 255), one byte per pixel, at the selfie's content size.
  */
-export async function buildHairMaskGray(
+export async function loadBinaryMask(
   maskUrl: string,
   layout: CanvasLayout,
-  options: { growRatio?: number; featherRatio?: number } = {},
 ): Promise<Buffer> {
-  const { growRatio = 0.03, featherRatio = 0.006 } = options;
+  const input = await fetchMaskBuffer(maskUrl);
 
-  const inputBuffer = await fetchMaskBuffer(maskUrl);
-
-  const growSigma = Math.max(1, layout.contentWidth * growRatio);
-  const featherSigma = Math.max(0.5, layout.contentWidth * featherRatio);
-
-  const grown = await sharp(inputBuffer)
+  return sharp(input)
     .rotate()
     .resize(layout.contentWidth, layout.contentHeight, { fit: 'fill' })
     .grayscale()
     .threshold(128)
-    .blur(growSigma)
-    .threshold(40)
-    .blur(featherSigma)
-    .png()
+    .toColourspace('b-w')
+    .raw()
     .toBuffer();
+}
 
-  const { data } = await sharp(grown)
+/**
+ * Bounding box of the main blob of a binary mask. Rows and columns with only
+ * a few stray pixels are ignored so noise does not stretch the box.
+ */
+export function maskBoundingBox(
+  mask: Buffer,
+  width: number,
+  height: number,
+): Box | null {
+  const rows = new Uint32Array(height);
+  const cols = new Uint32Array(width);
+
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (mask[y * width + x]) {
+        rows[y]++;
+        cols[x]++;
+      }
+    }
+  }
+
+  const maxRow = Math.max(...rows);
+  const maxCol = Math.max(...cols);
+  if (maxRow === 0 || maxCol === 0) return null;
+
+  const rowMin = Math.max(2, maxRow * 0.05);
+  const colMin = Math.max(2, maxCol * 0.05);
+  const ys = [...rows.keys()].filter((y) => rows[y] >= rowMin);
+  const xs = [...cols.keys()].filter((x) => cols[x] >= colMin);
+  if (ys.length === 0 || xs.length === 0) return null;
+
+  return { x0: xs[0], x1: xs[xs.length - 1], y0: ys[0], y1: ys[ys.length - 1] };
+}
+
+/** Grows a binary mask outward by roughly `sigma` pixels. */
+function growMask(
+  mask: Buffer,
+  width: number,
+  height: number,
+  sigma: number,
+  threshold = 40,
+): Promise<Buffer> {
+  return sharp(mask, { raw: { width, height, channels: 1 } })
+    .blur(Math.max(0.5, sigma))
+    .threshold(threshold)
+    .toColourspace('b-w')
+    .raw()
+    .toBuffer();
+}
+
+/**
+ * Builds the area the new hairstyle may occupy, based on the person's face —
+ * not on their current hair. A short-haired person can therefore receive a
+ * long wig, and an updo or braids do not limit the shape of the new hair.
+ *
+ * The zone is the head/crown region around the face, two "curtains" beside the
+ * face that run down to the chest (where long hair falls), and the old hair,
+ * minus the face. The chest between the curtains stays untouched.
+ * All inputs/outputs are binary masks at content size.
+ */
+export async function buildWigZone(params: {
+  hairOld: Buffer;
+  face: Buffer;
+  layout: CanvasLayout;
+}): Promise<{ zone: Buffer; box: Box }> {
+  const { hairOld, face, layout } = params;
+  const w = layout.contentWidth;
+  const h = layout.contentHeight;
+
+  const box = maskBoundingBox(face, w, h);
+  if (!box) {
+    throw new Error('No face detected in the photo.');
+  }
+
+  const fw = box.x1 - box.x0;
+  const fh = box.y1 - box.y0;
+  const cx = (box.x0 + box.x1) / 2;
+
+  const crownTop = Math.max(0, box.y0 - 1.3 * fh);
+  const crownBottom = box.y1 + 0.15 * fh;
+  const curtainBottom = Math.min(h, box.y1 + 2.2 * fh);
+  // Neck and chest right under the chin are never hair, even on long wigs.
+  const neckHalfWidth = 0.3 * fw;
+
+  const geometry = Buffer.alloc(w * h, 0);
+  for (let y = 0; y < h; y++) {
+    const inCrown = y >= crownTop && y <= crownBottom;
+    const inCurtain = y >= box.y0 && y <= curtainBottom;
+    if (!inCrown && !inCurtain) continue;
+
+    for (let x = 0; x < w; x++) {
+      const dx = Math.abs(x - cx);
+      if (
+        (inCrown && dx <= 1.4 * fw) ||
+        (inCurtain && dx >= neckHalfWidth && dx <= 1.4 * fw)
+      ) {
+        geometry[y * w + x] = 255;
+      }
+    }
+  }
+
+  const [oldHair, faceGuard] = await Promise.all([
+    growMask(hairOld, w, h, w * 0.01),
+    growMask(face, w, h, fw * 0.03),
+  ]);
+
+  // Old hair outside this looser box is treated as a segmentation mistake.
+  const looseTop = crownTop;
+  const looseBottom = curtainBottom;
+  const zone = Buffer.alloc(w * h, 0);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      const dx = Math.abs(x - cx);
+      const looseOldHair =
+        oldHair[i] && dx <= 1.8 * fw && y >= looseTop && y <= looseBottom;
+      const inNeckStrip = y > crownBottom && dx < neckHalfWidth;
+      zone[i] =
+        (geometry[i] || looseOldHair) && !faceGuard[i] && !inNeckStrip ? 255 : 0;
+    }
+  }
+
+  return { zone, box };
+}
+
+/**
+ * The pixels that may be taken from the generated image: the old hair plus
+ * the new hair, limited to the zone. Everything else keeps the original photo.
+ */
+export async function buildCompositeMask(params: {
+  hairOld: Buffer;
+  hairNew: Buffer;
+  zone: Buffer;
+  layout: CanvasLayout;
+}): Promise<Buffer> {
+  const { hairOld, hairNew, zone, layout } = params;
+  const w = layout.contentWidth;
+  const h = layout.contentHeight;
+
+  const union = Buffer.alloc(w * h, 0);
+  for (let i = 0; i < union.length; i++) {
+    union[i] = hairOld[i] || hairNew[i] ? 255 : 0;
+  }
+
+  const grown = await growMask(union, w, h, w * 0.008, 60);
+  const mask = Buffer.alloc(w * h, 0);
+  for (let i = 0; i < mask.length; i++) {
+    mask[i] = grown[i] && zone[i] ? 255 : 0;
+  }
+
+  return mask;
+}
+
+/**
+ * Feathers a content-size binary mask and places it on the canvas
+ * (padding = 0, never edited). Returns raw single-channel canvas pixels.
+ */
+export async function toCanvasMask(
+  mask: Buffer,
+  layout: CanvasLayout,
+  featherRatio = 0.006,
+): Promise<Buffer> {
+  const { data } = await sharp(mask, {
+    raw: { width: layout.contentWidth, height: layout.contentHeight, channels: 1 },
+  })
+    .blur(Math.max(0.5, layout.contentWidth * featherRatio))
     .extend({
       top: layout.contentTop,
       bottom: layout.canvasHeight - layout.contentHeight - layout.contentTop,
       left: layout.contentLeft,
       right: layout.canvasWidth - layout.contentWidth - layout.contentLeft,
-      background: { r: 0, g: 0, b: 0, alpha: 1 },
+      background: { r: 0, g: 0, b: 0 },
     })
-    .grayscale()
+    .toColourspace('b-w')
     .raw()
     .toBuffer({ resolveWithObject: true });
 
   return data;
+}
+
+/** The generated image cropped to the selfie's content area, as a JPEG. */
+export function cropGeneratedToContent(
+  generated: Buffer,
+  layout: CanvasLayout,
+): Promise<Buffer> {
+  return sharp(generated)
+    .resize(layout.canvasWidth, layout.canvasHeight, { fit: 'fill' })
+    .extract({
+      left: layout.contentLeft,
+      top: layout.contentTop,
+      width: layout.contentWidth,
+      height: layout.contentHeight,
+    })
+    .jpeg({ quality: 90 })
+    .toBuffer();
 }
 
 /**

@@ -93,13 +93,33 @@ function outputItemToUrl(item: unknown): string | null {
  * Runs a hair segmentation model on the given image URL and returns the
  * URL of the resulting grayscale mask image (white = hair region).
  */
-export async function segmentHair(imageUrl: string): Promise<string> {
+export function segmentHair(imageUrl: string): Promise<string> {
+  return runSegmentation(imageUrl, getExtraInput());
+}
+
+/**
+ * Same model, prompted for the face. Used to locate the head so the area the
+ * new hairstyle needs can be derived from the face rather than the old hair.
+ */
+export function segmentFace(imageUrl: string): Promise<string> {
+  return runSegmentation(imageUrl, {
+    mask_prompt: 'face',
+    // Any negative prompt (even "hair") makes grounded_sam return an empty face mask.
+    negative_mask_prompt: '',
+    adjustment_factor: 0,
+  });
+}
+
+async function runSegmentation(
+  imageUrl: string,
+  modelInput: Record<string, unknown>,
+): Promise<string> {
   const model = getModel();
   const replicate = getReplicateClient();
 
   const output = await runWithRateLimitRetry(() =>
     replicate.run(model, {
-      input: { ...getExtraInput(), image: imageUrl },
+      input: { ...modelInput, image: imageUrl },
     }),
   );
 

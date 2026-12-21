@@ -10,14 +10,19 @@ import { throwApiError } from '@/src/lib/api/errors';
 import { getWigOrThrow } from '@/src/services/wig';
 import { getPhotoForViewer } from '@/src/services/photo';
 import { isFakeProviders } from '@/src/lib/fake-providers';
-import { segmentHair } from '@/src/lib/replicate';
+import { segmentFace, segmentHair } from '@/src/lib/replicate';
 import {
   buildCanvasImage,
-  buildHairMaskGray,
+  buildCompositeMask,
+  buildWigZone,
   compositeHairOntoOriginal,
   computeCanvasLayout,
+  cropGeneratedToContent,
+  fetchWithRetry,
+  loadBinaryMask,
   orientImage,
   resizeToContent,
+  toCanvasMask,
   toOpenAiMask,
 } from '@/src/lib/mask-utils';
 import { requireOwner } from '@/src/services/ownership';
@@ -38,6 +43,11 @@ const DEFAULT_DAILY_LIMIT = 3;
 function getDailyGenerationLimit(): number {
   const parsed = Number.parseInt(process.env.GENERATION_DAILY_LIMIT ?? '', 10);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_DAILY_LIMIT;
+}
+
+async function toJpegDataUri(image: Buffer): Promise<string> {
+  const jpeg = await sharp(image).jpeg({ quality: 90 }).toBuffer();
+  return `data:image/jpeg;base64,${jpeg.toString('base64')}`;
 }
 
 function getOpenAiClient(): OpenAI {
@@ -388,7 +398,7 @@ export async function runGeneration(generationId: string): Promise<void> {
         imageUrl: photo.imageUrl,
         publicId: photo.imagePublicId,
       }),
-      fetch(wig.imageUrl),
+      fetchWithRetry(wig.imageUrl),
     ]);
 
     if (!wigResponse.ok) {
@@ -397,20 +407,30 @@ export async function runGeneration(generationId: string): Promise<void> {
 
     const wigRaw = await wigResponse.arrayBuffer();
 
-    // There is deliberately no geometric fallback: guessing the hair region blanked
-    // faces on tall photos. A failed segmentation fails the generation instead.
-    // The image is sent as bytes (data URI), not as a link.
-    const { format } = await sharp(selfieBuffer).metadata();
-    const maskUrl = await segmentHair(
-      `data:image/${format ?? 'jpeg'};base64,${selfieBuffer.toString('base64')}`,
-    );
-
+    // Segmentation sees the oriented photo (as bytes, never as a link). There is
+    // deliberately no geometric fallback: guessing the hair region blanked faces
+    // on tall photos. A failed segmentation fails the generation instead.
+    // The calls run one after another: low-credit Replicate accounts are
+    // limited to a burst of one request.
     const oriented = await orientImage(selfieBuffer);
     const layout = computeCanvasLayout(oriented.width, oriented.height);
+    const contentBuffer = await resizeToContent(oriented.buffer, layout);
+    const contentJpegUri = await toJpegDataUri(contentBuffer);
 
-    const [contentBuffer, hairGray, wigPng] = await Promise.all([
-      resizeToContent(oriented.buffer, layout),
-      buildHairMaskGray(maskUrl, layout),
+    const hairOldUrl = await segmentHair(contentJpegUri);
+    const faceUrl = await segmentFace(contentJpegUri);
+    const [hairOld, face] = await Promise.all([
+      loadBinaryMask(hairOldUrl, layout),
+      loadBinaryMask(faceUrl, layout),
+    ]);
+
+    // The editable area comes from the face, not from the old hair, so a long
+    // wig fits on short hair and braids do not limit the new style.
+    const { zone } = await buildWigZone({ hairOld, face, layout });
+
+    const [canvasBuffer, editMask, wigPng] = await Promise.all([
+      buildCanvasImage(contentBuffer, layout),
+      toCanvasMask(zone, layout).then((mask) => toOpenAiMask(mask, layout)),
       sharp(Buffer.from(wigRaw))
         .rotate()
         .resize(1024, 1024, { fit: 'inside', withoutEnlargement: true })
@@ -418,21 +438,18 @@ export async function runGeneration(generationId: string): Promise<void> {
         .toBuffer(),
     ]);
 
-    const [canvasBuffer, openAiMask] = await Promise.all([
-      buildCanvasImage(contentBuffer, layout),
-      toOpenAiMask(hairGray, layout),
-    ]);
-
     const [selfieFile, wigFile, maskFile] = await Promise.all([
       toFile(canvasBuffer, 'selfie.png', { type: 'image/png' }),
       toFile(wigPng, 'wig.png', { type: 'image/png' }),
-      toFile(openAiMask, 'mask.png', { type: 'image/png' }),
+      toFile(editMask, 'mask.png', { type: 'image/png' }),
     ]);
 
     const prompt = `Image 1 is a photo of a person. Image 2 is a reference wig.
-Edit only the transparent (masked) area of image 1: replace the person's hair with the exact hairstyle from image 2,
-matching its color, length, texture, parting and fringe/bangs.
-If the transparent area also covers clothing, skin or background, keep those exactly as in image 1 and change only the hair.
+Edit only the transparent (masked) area of image 1: remove the person's current hair completely and put the exact hairstyle from image 2 on them,
+matching its color, length, volume, texture, parting and fringe/bangs. The transparent area is the room the new hairstyle may occupy;
+let the hair fall at its natural length from image 2, even if the person's current hair is shorter, longer, braided or tied up.
+Wherever the new hairstyle does not cover the transparent area (for example where old, longer hair or braids used to be), fill it naturally
+with the background, skin or clothing continuing from the surroundings of image 1. Never invent new clothing, accessories or objects.
 Everything outside the mask must stay pixel-identical: the face, eyes, eyebrows, skin tone, facial hair, expression,
 glasses, headwear, clothing and background. Do not change the person's identity or age.
 The hairline must sit naturally on the forehead and the hair must follow the person's head position, with lighting and shadows matching image 1.
@@ -452,11 +469,24 @@ Photorealistic result.`;
       throw new Error('OpenAI returned no image data.');
     }
 
-    // Keep the model's hair but restore every other pixel from the original photo.
+    // Keep the model's hair but restore every other pixel from the original
+    // photo. The new hair is located by segmenting the generated image.
+    const generated = Buffer.from(base64, 'base64');
+    const hairNewUrl = await segmentHair(
+      await toJpegDataUri(await cropGeneratedToContent(generated, layout)),
+    );
+    const hairNew = await loadBinaryMask(hairNewUrl, layout);
+    const compositeMask = await buildCompositeMask({
+      hairOld,
+      hairNew,
+      zone,
+      layout,
+    });
+
     const finalImage = await compositeHairOntoOriginal({
       original: contentBuffer,
-      generated: Buffer.from(base64, 'base64'),
-      hairGray,
+      generated,
+      hairGray: await toCanvasMask(compositeMask, layout),
       layout,
       outputWidth: Math.min(layout.contentWidth, oriented.width),
     });
