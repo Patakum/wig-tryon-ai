@@ -7,9 +7,11 @@ import {
   CardTitle,
 } from '@/src/components/ui/card';
 import { getGenerationAlerts } from '@/src/services/admin-review';
+import { listPendingCreditRequests } from '@/src/services/credits';
 
 export default async function AdminPage() {
   const alerts = await getGenerationAlerts();
+  const pendingCreditRequests = (await listPendingCreditRequests()).length;
 
   return (
     <main className="mx-auto max-w-3xl space-y-6 p-6">
@@ -94,6 +96,21 @@ export default async function AdminPage() {
             </p>
             <Link href="/admin/alerts" className="text-sm font-medium underline">
               Open alerts
+            </Link>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Credit Requests</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="mb-4 text-sm text-muted-foreground">
+              Users who ran out of generations ask for more here (
+              {pendingCreditRequests} pending).
+            </p>
+            <Link href="/admin/credits" className="text-sm font-medium underline">
+              Open credit requests
             </Link>
           </CardContent>
         </Card>

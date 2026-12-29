@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import axios from 'axios';
 import { Button } from '@/src/components/ui/button';
+import CreditRequestDialog from '@/src/components/CreditRequestDialog';
 import {
   Dialog,
   DialogContent,
@@ -17,6 +18,7 @@ import {
 type GenerationCreationAccess = {
   canCreateGeneration: boolean;
   requiresLoginToGenerateAgain: boolean;
+  requiresCredits: boolean;
   message: string | null;
 };
 
@@ -35,6 +37,8 @@ export default function GenerateButton({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showLoginDialog, setShowLoginDialog] = useState(false);
+  const [outOfCredits, setOutOfCredits] = useState(false);
+  const [showCreditsDialog, setShowCreditsDialog] = useState(false);
 
   const nextPath = (() => {
     const query = searchParams.toString();
@@ -44,6 +48,12 @@ export default function GenerateButton({
   const showLoginRequiredDialog = (fallbackMessage: string) => {
     setError(fallbackMessage);
     setShowLoginDialog(true);
+  };
+
+  const showOutOfCreditsDialog = (message: string) => {
+    setError(message);
+    setOutOfCredits(true);
+    setShowCreditsDialog(true);
   };
 
   const handleGenerate = async () => {
@@ -57,6 +67,13 @@ export default function GenerateButton({
         if (access.requiresLoginToGenerateAgain) {
           showLoginRequiredDialog(
             access.message ?? 'כדי ליצור תמונה נוספת, עליך להתחבר תחילה.',
+          );
+          return;
+        }
+
+        if (access.requiresCredits) {
+          showOutOfCreditsDialog(
+            'נגמרו לך הקרדיטים ליצירת תמונות. אפשר לבקש קרדיטים נוספים מהמנהל.',
           );
           return;
         }
@@ -82,6 +99,13 @@ export default function GenerateButton({
           return;
         }
 
+        if (code === 'GENERATION_CREDITS_REQUIRED') {
+          showOutOfCreditsDialog(
+            'נגמרו לך הקרדיטים ליצירת תמונות. אפשר לבקש קרדיטים נוספים מהמנהל.',
+          );
+          return;
+        }
+
         setError(message);
       } else {
         setError('הפעולה נכשלה');
@@ -102,6 +126,22 @@ export default function GenerateButton({
       >
         {loading ? 'מכין...' : 'תראה לי את עצמי עם הפאה!'}
       </Button>
+      {outOfCredits ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="lg"
+          className="w-full"
+          onClick={() => setShowCreditsDialog(true)}
+        >
+          בקשת קרדיטים
+        </Button>
+      ) : null}
+
+      <CreditRequestDialog
+        open={showCreditsDialog}
+        onOpenChange={setShowCreditsDialog}
+      />
 
       <Dialog open={showLoginDialog} onOpenChange={setShowLoginDialog}>
         <DialogContent>

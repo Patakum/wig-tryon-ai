@@ -7,10 +7,12 @@ const mocks = vi.hoisted(() => ({
     generation: {
       findUnique: vi.fn(),
       findFirst: vi.fn(),
+      findMany: vi.fn(),
       create: vi.fn(),
       updateMany: vi.fn(),
       count: vi.fn(),
     },
+    user: { findUnique: vi.fn(), updateMany: vi.fn(), update: vi.fn() },
     feedback: { upsert: vi.fn(), findUnique: vi.fn() },
     $transaction: vi.fn(),
     $executeRaw: vi.fn(),
@@ -162,6 +164,10 @@ describe('generation ownership and setup', () => {
         callback(mocks.prisma),
     );
     mocks.prisma.generation.count.mockResolvedValue(0);
+    mocks.prisma.generation.findMany.mockResolvedValue([]);
+    mocks.prisma.generation.updateMany.mockResolvedValue({ count: 1 });
+    mocks.prisma.user.findUnique.mockResolvedValue({ role: 'user', credits: 3 });
+    mocks.prisma.user.updateMany.mockResolvedValue({ count: 1 });
   });
 
   it('returns a generation to its owner', async () => {
@@ -300,6 +306,42 @@ describe('generation ownership and setup', () => {
     });
   });
 
+  it('gives the credit back when a charged job times out', async () => {
+    mocks.prisma.generation.findUnique
+      .mockResolvedValueOnce({
+        ...generation,
+        status: 'pending',
+        createdAt: new Date(Date.now() - 7 * 60 * 1000),
+      })
+      .mockResolvedValueOnce({ userId: 'customer-a', creditCharged: true });
+
+    await getGenerationStatus('generation-1', {
+      userId: 'customer-a',
+      guestSessionId: null,
+    });
+
+    expect(mocks.prisma.user.update).toHaveBeenCalledWith({
+      where: { id: 'customer-a' },
+      data: { credits: { increment: 1 } },
+    });
+  });
+
+  it('does not refund twice when the job was already closed', async () => {
+    mocks.prisma.generation.updateMany.mockResolvedValue({ count: 0 });
+    mocks.prisma.generation.findUnique.mockResolvedValue({
+      ...generation,
+      status: 'pending',
+      createdAt: new Date(Date.now() - 7 * 60 * 1000),
+    });
+
+    await getGenerationStatus('generation-1', {
+      userId: 'customer-a',
+      guestSessionId: null,
+    });
+
+    expect(mocks.prisma.user.update).not.toHaveBeenCalled();
+  });
+
   it('leaves a recent pending job alone', async () => {
     mocks.prisma.generation.findUnique.mockResolvedValue({
       ...generation,
@@ -342,7 +384,12 @@ describe('generation ownership and setup', () => {
         photoId: 'photo-1',
         wigId: 'wig-1',
         status: 'pending',
+        creditCharged: true,
       },
+    });
+    expect(mocks.prisma.user.updateMany).toHaveBeenCalledWith({
+      where: { id: 'customer-a', credits: { gt: 0 } },
+      data: { credits: { decrement: 1 } },
     });
     expect(mocks.openAiEdit).not.toHaveBeenCalled();
     expect(mocks.segmentHair).not.toHaveBeenCalled();
@@ -376,7 +423,28 @@ describe('generation ownership and setup', () => {
         photoId: 'photo-1',
         wigId: 'wig-1',
         status: 'pending',
+        creditCharged: false,
       },
+    });
+    expect(mocks.prisma.user.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('does not charge an admin', async () => {
+    mocks.prisma.photo.findUnique.mockResolvedValue(photo);
+    mocks.prisma.wig.findUnique.mockResolvedValue({ id: 'wig-1' });
+    mocks.prisma.generation.findFirst.mockResolvedValue(null);
+    mocks.prisma.user.findUnique.mockResolvedValue({ role: 'admin', credits: 0 });
+    mocks.prisma.generation.create.mockResolvedValue({ id: 'generation-2' });
+
+    await createPendingGeneration({
+      photoId: 'photo-1',
+      wigId: 'wig-1',
+      viewer: { userId: 'customer-a', guestSessionId: null },
+    });
+
+    expect(mocks.prisma.user.updateMany).not.toHaveBeenCalled();
+    expect(mocks.prisma.generation.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ creditCharged: false }),
     });
   });
 
@@ -421,6 +489,7 @@ describe('generation ownership and setup', () => {
     ).resolves.toEqual({
       canCreateGeneration: false,
       requiresLoginToGenerateAgain: true,
+      requiresCredits: false,
       message: 'You already used your guest generation. Sign in to generate again.',
     });
   });
@@ -446,19 +515,19 @@ describe('generation ownership and setup', () => {
       guestSessionId: null,
     });
 
-    expect(mocks.prisma.generation.updateMany).toHaveBeenCalledWith({
+    expect(mocks.prisma.generation.findMany).toHaveBeenCalledWith({
       where: {
         userId: 'customer-a',
         status: 'pending',
         createdAt: { lt: expect.any(Date) },
       },
-      data: { status: 'failed', failureReason: 'timeout' },
+      select: { id: true },
     });
   });
 
-  it('blocks a signed-in user who reached the daily limit', async () => {
+  it('blocks a signed-in user with no credits left', async () => {
     mocks.prisma.generation.findFirst.mockResolvedValue(null);
-    mocks.prisma.generation.count.mockResolvedValue(3);
+    mocks.prisma.user.findUnique.mockResolvedValue({ role: 'user', credits: 0 });
 
     await expect(
       getGenerationCreationAccess({
@@ -468,14 +537,24 @@ describe('generation ownership and setup', () => {
     ).resolves.toMatchObject({
       canCreateGeneration: false,
       requiresLoginToGenerateAgain: false,
+      requiresCredits: true,
     });
   });
 
-  it('takes a per-owner lock and creates nothing when the limit is reached', async () => {
+  it('lets an admin generate with zero credits', async () => {
+    mocks.prisma.generation.findFirst.mockResolvedValue(null);
+    mocks.prisma.user.findUnique.mockResolvedValue({ role: 'admin', credits: 0 });
+
+    await expect(
+      getGenerationCreationAccess({ userId: 'admin-a', guestSessionId: null }),
+    ).resolves.toMatchObject({ canCreateGeneration: true });
+  });
+
+  it('takes a per-owner lock and creates nothing when out of credits', async () => {
     mocks.prisma.photo.findUnique.mockResolvedValue(photo);
     mocks.prisma.wig.findUnique.mockResolvedValue({ id: 'wig-1' });
     mocks.prisma.generation.findFirst.mockResolvedValue(null);
-    mocks.prisma.generation.count.mockResolvedValue(3);
+    mocks.prisma.user.findUnique.mockResolvedValue({ role: 'user', credits: 0 });
 
     await expect(
       createPendingGeneration({
@@ -483,7 +562,7 @@ describe('generation ownership and setup', () => {
         wigId: 'wig-1',
         viewer: { userId: 'customer-a', guestSessionId: null },
       }),
-    ).rejects.toMatchObject({ status: 409, code: 'GENERATION_LIMIT_REACHED' });
+    ).rejects.toMatchObject({ status: 409, code: 'GENERATION_CREDITS_REQUIRED' });
 
     expect(mocks.prisma.$executeRaw).toHaveBeenCalledTimes(1);
     expect(mocks.prisma.generation.create).not.toHaveBeenCalled();
@@ -500,6 +579,7 @@ describe('generation ownership and setup', () => {
     ).resolves.toEqual({
       canCreateGeneration: false,
       requiresLoginToGenerateAgain: false,
+      requiresCredits: false,
       message: 'You already have a generation in progress.',
     });
   });

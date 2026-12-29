@@ -34,6 +34,7 @@ model User {
   sessions         Session[]
   passkeys         Passkey[]
   twoFactors       TwoFactor[]
+  creditRequests   CreditRequest[]
 }
 
 model GuestSession {
@@ -128,6 +129,7 @@ model Generation {
   resultImageUrl    String?
   resultPublicId    String?
   failureReason     String?
+  creditCharged     Boolean   @default(false)
   adminCanSeeSelfie Boolean   @default(true)
   adminCanSeeResult Boolean   @default(true)
   status            String
@@ -141,6 +143,22 @@ model Generation {
   feedback     Feedback?
 
   @@index([guestSessionId])
+}
+
+model CreditRequest {
+  id            String    @id @default(cuid())
+  userId        String
+  requested     Int
+  message       String?
+  status        String    @default("pending")
+  grantedAmount Int?
+  createdAt     DateTime  @default(now())
+  resolvedAt    DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([userId])
 }
 
 model Feedback {
