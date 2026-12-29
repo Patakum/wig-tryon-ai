@@ -25,17 +25,40 @@ import type { ViewerIdentity } from '@/src/types/viewer';
 type GenerationCreationAccess = {
   canCreateGeneration: boolean;
   requiresLoginToGenerateAgain: boolean;
+  requiresCredits: boolean;
   message: string | null;
 };
 
-type GenerationDb = Pick<PrismaClient, 'generation'>;
+type GenerationDb = Pick<PrismaClient, 'generation' | 'user'>;
 
-const DAILY_WINDOW_MS = 24 * 60 * 60 * 1000;
-const DEFAULT_DAILY_LIMIT = 3;
+// Guests get one generation, signed-in users spend one credit per generation
+// (a failed generation gives it back) and admins are never charged.
+async function failGeneration(
+  db: GenerationDb,
+  generationId: string,
+  failureReason: GenerationFailureReason,
+): Promise<void> {
+  const { count } = await db.generation.updateMany({
+    where: { id: generationId, status: 'pending' },
+    data: { status: 'failed', failureReason },
+  });
 
-function getDailyGenerationLimit(): number {
-  const parsed = Number.parseInt(process.env.GENERATION_DAILY_LIMIT ?? '', 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_DAILY_LIMIT;
+  // Only the call that actually closed the job refunds it.
+  if (count === 0) {
+    return;
+  }
+
+  const generation = await db.generation.findUnique({
+    where: { id: generationId },
+    select: { userId: true, creditCharged: true },
+  });
+
+  if (generation?.creditCharged && generation.userId) {
+    await db.user.update({
+      where: { id: generation.userId },
+      data: { credits: { increment: 1 } },
+    });
+  }
 }
 
 function getOpenAiClient(): OpenAI {
@@ -129,10 +152,7 @@ export async function getGenerationStatus(
     generation.status === 'pending' &&
     generation.createdAt.getTime() < Date.now() - PENDING_TIMEOUT_MS
   ) {
-    await prisma.generation.updateMany({
-      where: { id: generationId, status: 'pending' },
-      data: { status: 'failed', failureReason: 'timeout' },
-    });
+    await failGeneration(prisma, generationId, 'timeout');
 
     return { status: 'failed', failureReason: 'timeout' };
   }
@@ -171,7 +191,7 @@ export async function createPendingGeneration(params: {
   const generation = await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
 
-    const generationAccess = await getGenerationCreationAccess(
+    const generationAccess = await evaluateGenerationAccess(
       params.viewer,
       tx,
     );
@@ -184,12 +204,35 @@ export async function createPendingGeneration(params: {
         );
       }
 
+      if (generationAccess.requiresCredits) {
+        throwApiError(
+          409,
+          'GENERATION_CREDITS_REQUIRED',
+          generationAccess.message ?? 'You are out of generation credits.',
+        );
+      }
+
       throwApiError(
         409,
         'GENERATION_LIMIT_REACHED',
         generationAccess.message ??
           'This account already has a pending generation.',
       );
+    }
+
+    if (generationAccess.chargesCredit && params.viewer.userId) {
+      const { count } = await tx.user.updateMany({
+        where: { id: params.viewer.userId, credits: { gt: 0 } },
+        data: { credits: { decrement: 1 } },
+      });
+
+      if (count === 0) {
+        throwApiError(
+          409,
+          'GENERATION_CREDITS_REQUIRED',
+          'You are out of generation credits.',
+        );
+      }
     }
 
     return tx.generation.create({
@@ -199,6 +242,7 @@ export async function createPendingGeneration(params: {
         photoId: params.photoId,
         wigId: params.wigId,
         status: 'pending',
+        creditCharged: generationAccess.chargesCredit,
       },
     });
   });
@@ -210,6 +254,20 @@ export async function getGenerationCreationAccess(
   viewer: ViewerIdentity,
   db: GenerationDb = prisma,
 ): Promise<GenerationCreationAccess> {
+  const access = await evaluateGenerationAccess(viewer, db);
+
+  return {
+    canCreateGeneration: access.canCreateGeneration,
+    requiresLoginToGenerateAgain: access.requiresLoginToGenerateAgain,
+    requiresCredits: access.requiresCredits,
+    message: access.message,
+  };
+}
+
+async function evaluateGenerationAccess(
+  viewer: ViewerIdentity,
+  db: GenerationDb,
+): Promise<GenerationCreationAccess & { chargesCredit: boolean }> {
   const owner = viewer.userId
     ? { userId: viewer.userId }
     : viewer.guestSessionId
@@ -220,19 +278,24 @@ export async function getGenerationCreationAccess(
     return {
       canCreateGeneration: false,
       requiresLoginToGenerateAgain: true,
+      requiresCredits: false,
+      chargesCredit: false,
       message: 'Please sign in to generate a new image.',
     };
   }
 
   // A job whose worker died would otherwise block its owner forever.
-  await db.generation.updateMany({
+  const stale = await db.generation.findMany({
     where: {
       ...owner,
       status: 'pending',
       createdAt: { lt: new Date(Date.now() - PENDING_TIMEOUT_MS) },
     },
-    data: { status: 'failed', failureReason: 'timeout' },
+    select: { id: true },
   });
+  for (const { id } of stale) {
+    await failGeneration(db, id, 'timeout');
+  }
 
   if (viewer.userId) {
     const pendingGeneration = await db.generation.findFirst({
@@ -244,30 +307,43 @@ export async function getGenerationCreationAccess(
       return {
         canCreateGeneration: false,
         requiresLoginToGenerateAgain: false,
+        requiresCredits: false,
+        chargesCredit: false,
         message: 'You already have a generation in progress.',
       };
     }
 
-    const dailyLimit = getDailyGenerationLimit();
-    const completedToday = await db.generation.count({
-      where: {
-        userId: viewer.userId,
-        status: 'completed',
-        createdAt: { gt: new Date(Date.now() - DAILY_WINDOW_MS) },
-      },
+    const user = await db.user.findUnique({
+      where: { id: viewer.userId },
+      select: { role: true, credits: true },
     });
 
-    if (completedToday >= dailyLimit) {
+    if (user?.role === 'admin') {
+      return {
+        canCreateGeneration: true,
+        requiresLoginToGenerateAgain: false,
+        requiresCredits: false,
+        chargesCredit: false,
+        message: null,
+      };
+    }
+
+    if (!user || user.credits < 1) {
       return {
         canCreateGeneration: false,
         requiresLoginToGenerateAgain: false,
-        message: `You reached the daily limit of ${dailyLimit} generations. Try again tomorrow.`,
+        requiresCredits: true,
+        chargesCredit: false,
+        message:
+          'You are out of generation credits. Request more credits from the admin.',
       };
     }
 
     return {
       canCreateGeneration: true,
       requiresLoginToGenerateAgain: false,
+      requiresCredits: false,
+      chargesCredit: true,
       message: null,
     };
   }
@@ -285,6 +361,8 @@ export async function getGenerationCreationAccess(
     return {
       canCreateGeneration: false,
       requiresLoginToGenerateAgain: true,
+      requiresCredits: false,
+      chargesCredit: false,
       message:
         'You already used your guest generation. Sign in to generate again.',
     };
@@ -293,6 +371,8 @@ export async function getGenerationCreationAccess(
   return {
     canCreateGeneration: true,
     requiresLoginToGenerateAgain: false,
+    requiresCredits: false,
+    chargesCredit: false,
     message: null,
   };
 }
@@ -342,10 +422,7 @@ async function runFakeGeneration(generationId: string): Promise<void> {
       },
     });
   } catch (err) {
-    await prisma.generation.update({
-      where: { id: generationId },
-      data: { status: 'failed', failureReason: classifyGenerationFailure(err) },
-    });
+    await failGeneration(prisma, generationId, classifyGenerationFailure(err));
     throw err;
   }
 }
@@ -371,10 +448,7 @@ export async function runGeneration(generationId: string): Promise<void> {
   ]);
 
   if (!photo || !wig) {
-    await prisma.generation.update({
-      where: { id: generationId },
-      data: { status: 'failed', failureReason: 'error' },
-    });
+    await failGeneration(prisma, generationId, 'error');
     throw new Error('Photo or wig not found for generation');
   }
 
@@ -456,10 +530,7 @@ Anything worn on the head is worn over the wig. Photorealistic result.`;
       },
     });
   } catch (err) {
-    await prisma.generation.update({
-      where: { id: generationId },
-      data: { status: 'failed', failureReason: classifyGenerationFailure(err) },
-    });
+    await failGeneration(prisma, generationId, classifyGenerationFailure(err));
     throw err;
   }
 }
