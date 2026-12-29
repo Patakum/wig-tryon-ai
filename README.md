@@ -39,8 +39,6 @@ Guest uploads are linked to a random, HTTP-only browser cookie backed by a hashe
 | `CLOUDINARY_API_KEY` | Yes for uploads | Cloudinary API key |
 | `CLOUDINARY_API_SECRET` | Yes for uploads | Cloudinary API secret |
 | `OPENAI_API_KEY` | Yes for try-on | OpenAI image generation |
-| `REPLICATE_API_TOKEN` | Conditional | Required only when AI hair segmentation is enabled |
-| `REPLICATE_HAIR_SEGMENTATION_MODEL` | Optional | Full `owner/model:version` identifier; enables Replicate segmentation |
 | `WHATSAPP_PHONE` | Optional | Business WhatsApp number used by result contact links |
 | `NEXT_PUBLIC_ALLOWED_IMAGE_HOSTS` | Optional | Comma-separated extra remote image hostnames |
 
@@ -65,7 +63,7 @@ The test suite uses mocked Prisma and image providers, so unit tests do not need
 - Better Auth is configured in `src/lib/auth.ts`; the API handler is `src/app/api/auth/[...all]/route.ts`. New-user roles default to `user`, and admin access is enforced from the database on server routes and layouts.
 - Prisma uses the schema in `prisma/schema.prisma` and the singleton in `src/lib/prisma.ts`.
 - Cloudinary integration is centralized in `src/lib/cloudinary.ts` and `src/lib/cloudinary-utils.ts`.
-- Image generation uses OpenAI; optional hair segmentation uses Replicate via `src/lib/replicate.ts`.
+- Image generation uses OpenAI.
 
 ## Current baseline
 
