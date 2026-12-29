@@ -4,6 +4,7 @@ import './globals.css';
 import { ReactNode } from 'react';
 import ConnectionBanner from '../components/ConnectionBanner';
 import Providers from '../components/Providers';
+import CreditBalance from '../components/CreditBalance';
 
 const josefinSans = localFont({
   variable: '--font-josefin-sans',
@@ -75,6 +76,7 @@ export default function RootLayout({
       >
         <Providers>
           <ConnectionBanner />
+          <CreditBalance />
           {children}
         </Providers>
       </body>

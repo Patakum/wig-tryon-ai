@@ -143,3 +143,28 @@ export function parseImageFormFile(formData: FormData): File {
 
   return file;
 }
+
+export const creditRequestSchema = z.object({
+  amount: z
+    .number()
+    .int('amount must be a whole number')
+    .min(1, 'amount must be at least 1')
+    .max(50, 'amount must be at most 50'),
+  message: z
+    .string()
+    .trim()
+    .max(500, 'message must be at most 500 characters')
+    .optional(),
+});
+
+export const resolveCreditRequestSchema = z.discriminatedUnion('action', [
+  z.object({
+    action: z.literal('approve'),
+    amount: z
+      .number()
+      .int('amount must be a whole number')
+      .min(1, 'amount must be at least 1')
+      .max(1000, 'amount must be at most 1000'),
+  }),
+  z.object({ action: z.literal('reject') }),
+]);
