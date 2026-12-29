@@ -18,7 +18,6 @@ const mocks = vi.hoisted(() => ({
     $executeRaw: vi.fn(),
   },
   openAiEdit: vi.fn(),
-  segmentHair: vi.fn(),
   uploadGeneration: vi.fn(),
 }));
 
@@ -28,9 +27,6 @@ vi.mock('openai', () => ({
     images: { edit: mocks.openAiEdit },
   })),
   toFile: vi.fn(),
-}));
-vi.mock('@/src/lib/replicate', () => ({
-  segmentHair: mocks.segmentHair,
 }));
 vi.mock('@/src/lib/cloudinary-utils', () => ({
   uploadGeneration: mocks.uploadGeneration,
@@ -392,7 +388,6 @@ describe('generation ownership and setup', () => {
       data: { credits: { decrement: 1 } },
     });
     expect(mocks.openAiEdit).not.toHaveBeenCalled();
-    expect(mocks.segmentHair).not.toHaveBeenCalled();
     expect(mocks.uploadGeneration).not.toHaveBeenCalled();
   });
 

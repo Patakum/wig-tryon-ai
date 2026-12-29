@@ -10,8 +10,14 @@ import { throwApiError } from '@/src/lib/api/errors';
 import { getWigOrThrow } from '@/src/services/wig';
 import { getPhotoForViewer } from '@/src/services/photo';
 import { isFakeProviders } from '@/src/lib/fake-providers';
-import { segmentHair } from '@/src/lib/replicate';
-import { buildHairMask, buildGeometricHairMask } from '@/src/lib/mask-utils';
+import {
+  buildCanvasImage,
+  computeCanvasLayout,
+  cropToContent,
+  fetchWithRetry,
+  orientImage,
+  resizeToContent,
+} from '@/src/lib/image-utils';
 import { requireOwner } from '@/src/services/ownership';
 import { PENDING_TIMEOUT_MS } from '@/src/services/generation-limits';
 import type { ViewerIdentity } from '@/src/types/viewer';
@@ -449,77 +455,53 @@ export async function runGeneration(generationId: string): Promise<void> {
   try {
     // The selfie is a private asset, so it is fetched with a server-signed
     // URL and never handed to a third party by link.
-    const [selfieBuffer, wigResponse, geometricMaskBuffer] = await Promise.all([
+    const [selfieBuffer, wigResponse] = await Promise.all([
       fetchStoredImageBuffer({
         imageUrl: photo.imageUrl,
         publicId: photo.imagePublicId,
       }),
-      fetch(wig.imageUrl),
-      buildGeometricHairMask(1024, 1024),
+      fetchWithRetry(wig.imageUrl),
     ]);
 
     if (!wigResponse.ok) {
       throw new Error('Failed to fetch images for generation.');
     }
 
-    const wigBuffer = await wigResponse.arrayBuffer();
+    const wigRaw = await wigResponse.arrayBuffer();
 
-    // Only attempt AI segmentation if REPLICATE_HAIR_SEGMENTATION_MODEL is
-    // set. The image is sent as bytes (data URI), not as a link.
-    let maskUrl: string | null = null;
-    if (process.env.REPLICATE_HAIR_SEGMENTATION_MODEL) {
-      try {
-        const { format } = await sharp(selfieBuffer).metadata();
-        maskUrl = await segmentHair(
-          `data:image/${format ?? 'jpeg'};base64,${selfieBuffer.toString('base64')}`,
-        );
-      } catch (err: unknown) {
-        console.warn(
-          '[generation] Hair segmentation failed — falling back to geometric mask:',
-          err,
-        );
-      }
-    }
+    // The whole photo is edited without a mask: a mask derived from the face
+    // blanked backgrounds and cut beards and headsets on close-up selfies.
+    const oriented = await orientImage(selfieBuffer);
+    const layout = computeCanvasLayout(oriented.width, oriented.height);
+    const contentBuffer = await resizeToContent(oriented.buffer, layout);
 
-    // Normalize selfie to 1024×1024 in parallel with fetching an AI mask (if any).
-    // OpenAI requires mask and image to be the exact same dimensions.
-    const [normalizedSelfieBuffer, aiMaskBuffer] = await Promise.all([
-      sharp(selfieBuffer)
-        .resize(1024, 1024, {
-          fit: 'contain',
-          position: 'centre',
-          background: { r: 255, g: 255, b: 255, alpha: 1 },
-        })
+    const [canvasBuffer, wigPng] = await Promise.all([
+      buildCanvasImage(contentBuffer, layout),
+      sharp(Buffer.from(wigRaw))
+        .rotate()
+        .resize(1024, 1024, { fit: 'inside', withoutEnlargement: true })
         .png()
         .toBuffer(),
-      maskUrl
-        ? buildHairMask(maskUrl, 1024, 1024).catch((err: unknown) => {
-            console.warn('[generation] Failed to build AI hair mask:', err);
-            return null;
-          })
-        : Promise.resolve(null),
     ]);
 
-    const chosenMaskBuffer = aiMaskBuffer ?? geometricMaskBuffer;
-
-    // Convert all three inputs to File objects in parallel.
-    const [selfieFile, wigFile, maskFile] = await Promise.all([
-      toFile(normalizedSelfieBuffer, 'selfie.png', { type: 'image/png' }),
-      toFile(Buffer.from(wigBuffer), 'wig.png', { type: 'image/png' }),
-      toFile(chosenMaskBuffer, 'mask.png', { type: 'image/png' }),
+    const [selfieFile, wigFile] = await Promise.all([
+      toFile(canvasBuffer, 'selfie.png', { type: 'image/png' }),
+      toFile(wigPng, 'wig.png', { type: 'image/png' }),
     ]);
 
-    const prompt = `Replace the hair in the masked area with the hairstyle from the second image.
-Keep the face, skin tone, lighting, and identity completely unchanged.
-Blend seamlessly. Photorealistic result.`;
+    const prompt = `Image 1 is a photo of a person. Image 2 is a reference wig.
+Put the complete wig from image 2 on the person in image 1: the same color, full length, volume, texture, waves, parting and fringe/bangs.
+Replace only the person's own head hair (including braids or tied-up hair); let the wig fall at its natural length.
+Keep everything else exactly as in image 1: face, identity, age, skin, expression, eyebrows, moustache and the whole beard, ears,
+glasses, headset or headphones and their cables, hats or head coverings, jewelry, clothing, background, framing and lighting.
+Anything worn on the head is worn over the wig. Photorealistic result.`;
     const response = await openai.images.edit({
       model: 'gpt-image-2',
       image: [selfieFile, wigFile],
-      mask: maskFile,
       prompt,
-      quality: 'auto',
-      size: '1024x1024',
-      output_format: 'jpeg',
+      quality: 'medium',
+      size: layout.size,
+      output_format: 'png',
     });
     const base64 = response.data?.[0]?.b64_json;
 
@@ -527,10 +509,16 @@ Blend seamlessly. Photorealistic result.`;
       throw new Error('OpenAI returned no image data.');
     }
 
+    const finalImage = await cropToContent(
+      Buffer.from(base64, 'base64'),
+      layout,
+      Math.min(layout.contentWidth, oriented.width),
+    );
+
     const { secureUrl: resultUrl, publicId: resultPublicId } =
       await uploadGeneration(
-      `data:image/jpeg;base64,${base64}`,
-    );
+        `data:image/jpeg;base64,${finalImage.toString('base64')}`,
+      );
 
     await prisma.generation.update({
       where: { id: generationId },
