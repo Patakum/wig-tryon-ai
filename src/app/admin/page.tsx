@@ -16,7 +16,7 @@ export default async function AdminPage() {
   return (
     <main className="mx-auto max-w-3xl space-y-6 p-6">
       <div className="flex justify-end">
-        <BackButton href="/catalog" />
+        <BackButton href="/" />
       </div>
       <h1 className="text-2xl font-semibold">Admin Dashboard</h1>
 

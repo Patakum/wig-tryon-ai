@@ -58,7 +58,6 @@ export default function ResultLoadingClient({
   const router = useRouter();
   const [elapsed, setElapsed] = useState(0);
   const [tipIndex, setTipIndex] = useState(0);
-  const [tipVisible, setTipVisible] = useState(true);
   const done = false;
   const [failed, setFailed] = useState(false);
   const [failureReason, setFailureReason] = useState<string>('error');
@@ -77,11 +76,7 @@ export default function ResultLoadingClient({
     }, 1000);
 
     const tipInterval = setInterval(() => {
-      setTipVisible(false);
-      setTimeout(() => {
-        setTipIndex((i) => (i + 1) % TIPS.length);
-        setTipVisible(true);
-      }, 350);
+      setTipIndex((i) => (i + 1) % TIPS.length);
     }, 8000);
 
     const pollInterval = setInterval(async () => {
@@ -202,14 +197,16 @@ export default function ResultLoadingClient({
               : 'כמעט מוכן...'}
         </p>
 
-        <p
-          className={cn(
-            'text-xs text-center text-muted-foreground px-2 max-w-xs transition-opacity duration-300',
-            tipVisible ? 'opacity-100' : 'opacity-0',
-          )}
-        >
-          {TIPS[tipIndex]}
-        </p>
+        {/* A new element per tip, on a solid background: iOS Safari left the
+            previous tip painted when one element faded and changed text. */}
+        <div className="min-h-10 w-full max-w-xs bg-white px-2">
+          <p
+            key={tipIndex}
+            className="text-center text-xs text-muted-foreground"
+          >
+            {TIPS[tipIndex]}
+          </p>
+        </div>
       </div>
 
       <WigMarquee images={wigImages} direction="right" />

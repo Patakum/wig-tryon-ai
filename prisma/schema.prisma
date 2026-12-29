@@ -61,6 +61,9 @@ model Wig {
   inStock     Boolean   @default(true)
   createdAt   DateTime  @default(now())
   archivedAt  DateTime?
+  viewCount   Int       @default(0)
+  // Kept on the wig because try-ons are deleted by users and retention.
+  generationCount Int   @default(0)
 
   generations Generation[]
   favorites   Favorite[]

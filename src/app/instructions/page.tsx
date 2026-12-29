@@ -37,10 +37,11 @@ export default async function InstructionsPage({
           <BackButton href={`/wigs/${wigId}`} className={CHIP} />
         </div>
 
-        <h1 className="text-2xl font-bold mb-8 text-center pt-14">תנסי בעצמך</h1>
+        <h1 className="text-2xl font-bold mb-8 text-center pt-14">כללים להעלאת תמונה</h1>
 
         <div className="flex-1 overflow-y-auto pb-28">
-          <div className="space-y-4">
+          {/* Each row pairs a good example with a bad one. */}
+          <div className="grid grid-cols-2 gap-3">
             <InstructionCard
               good
               title="הפנים נראים בבירור"
@@ -108,23 +109,19 @@ interface InstructionCardProps {
 function InstructionCard({ good, title, description }: InstructionCardProps) {
   return (
     <div
-      className={`p-4 rounded-2xl border-2 flex items-start gap-3 ${
+      className={`flex aspect-square flex-col items-center justify-center gap-2 rounded-2xl border-2 p-3 text-center ${
         good
           ? 'border-green-500 bg-green-50'
           : 'border-red-500 bg-red-50'
       }`}
     >
-      <div className="flex-shrink-0 pt-1">
-        {good ? (
-          <CheckCircle2 className="w-6 h-6 text-green-500" />
-        ) : (
-          <XCircle className="w-6 h-6 text-red-500" />
-        )}
-      </div>
-      <div className="flex-1">
-        <h3 className="font-semibold text-sm text-gray-900">{title}</h3>
-        <p className="text-xs text-gray-600 mt-1">{description}</p>
-      </div>
+      {good ? (
+        <CheckCircle2 className="size-9 shrink-0 text-green-500" />
+      ) : (
+        <XCircle className="size-9 shrink-0 text-red-500" />
+      )}
+      <h3 className="text-sm font-semibold leading-snug text-gray-900">{title}</h3>
+      <p className="text-xs leading-snug text-gray-600">{description}</p>
     </div>
   );
 }

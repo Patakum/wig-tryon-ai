@@ -3,7 +3,7 @@
 
 export const PHOTO_RULES = {
   maxBytes: 10 * 1024 * 1024,
-  minShortSide: 640,
+  minShortSide: 320,
   // Mean luminance on a 0-255 scale. Outside the hard range the photo is
   // unusable; outside the warn range it is merely poor.
   hardMinBrightness: 25,

@@ -66,9 +66,20 @@ describe('favorites', () => {
 
   it('lists only the user’s favorite wigs, newest first', async () => {
     const wig = { id: 'wig-1', name: 'A', imageUrl: 'u', price: 1 };
-    mocks.prisma.favorite.findMany.mockResolvedValue([{ wig }]);
+    mocks.prisma.favorite.findMany.mockResolvedValue([
+      {
+        wig: {
+          ...wig,
+          viewCount: 7,
+          generationCount: 2,
+          _count: { favorites: 1 },
+        },
+      },
+    ]);
 
-    await expect(getFavoriteWigs('user-a')).resolves.toEqual([wig]);
+    await expect(getFavoriteWigs('user-a')).resolves.toEqual([
+      { ...wig, stats: { views: 7, generations: 2, likes: 1 } },
+    ]);
     expect(mocks.prisma.favorite.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { userId: 'user-a', wig: { archivedAt: null } },

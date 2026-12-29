@@ -5,6 +5,13 @@ interface Wig {
   imageUrl: string;
   price?: number | null;
   description?: string | null;
+  stats?: WigStatsValues;
+}
+
+interface WigStatsValues {
+  views: number;
+  generations: number;
+  likes: number;
 }
 
 interface UploadedPhoto {
@@ -12,4 +19,4 @@ interface UploadedPhoto {
   imageUrl: string;
 }
 
-export type { Wig, UploadedPhoto };
+export type { Wig, WigStatsValues, UploadedPhoto };

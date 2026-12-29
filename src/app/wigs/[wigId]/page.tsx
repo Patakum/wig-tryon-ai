@@ -7,6 +7,9 @@ import { getWig } from '@/src/services/wig';
 import WigDetailClient from './WigDetailClient';
 import WigActionButtons from './WigActionButtons';
 import WigGallery from './WigGallery';
+import WigViewTracker from './WigViewTracker';
+import WigStats from '@/src/components/WigStats';
+import type { WigStatsValues } from '@/src/types';
 import PageContainer from '@/src/components/PageContainer';
 
 function ProductImage({
@@ -33,7 +36,9 @@ function ProductInfo({
   color,
   length,
   material,
+  stats,
 }: {
+  stats: WigStatsValues;
   name: string;
   description?: string | null;
   wigPrice?: number | string | null;
@@ -44,6 +49,8 @@ function ProductInfo({
   return (
     <section className="px-2 pt-5 pb-4 space-y-2">
       <h1 className="text-2xl font-semibold text-gray-900 mb-3">{name}</h1>
+
+      <WigStats stats={stats} className="gap-4 text-sm" />
 
       <div className="flex items-center gap-2 mb-5">
         <div className="flex items-center gap-1">
@@ -122,7 +129,9 @@ export default async function WigDetailPage({
         color={wig.color}
         length={wig.length}
         material={wig.material}
+        stats={wig.stats}
       />
+      {!wig.archivedAt && <WigViewTracker wigId={wig.id} />}
       <div className="h-36"></div>
 
       {wig.archivedAt ? (

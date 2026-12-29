@@ -47,6 +47,7 @@ export default function WigDetailClient({
 
     try {
       await setFavorite(wigId, next);
+      router.refresh();
     } catch {
       setIsFavorited(!next);
     } finally {

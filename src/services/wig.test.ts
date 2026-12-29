@@ -97,6 +97,9 @@ describe('wig photos', () => {
       price: null,
       description: null,
       photos: [],
+      viewCount: 0,
+      generationCount: 0,
+      _count: { favorites: 0 },
     });
 
     const wig = await getWig('w1');
