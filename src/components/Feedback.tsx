@@ -48,6 +48,7 @@ export default function Feedback({
 
       dispatch({ type: 'SEND_SUCCESS' });
       setHasSaved(true);
+      router.refresh();
       sessionStorage.removeItem(draftKey);
     } catch (error) {
       if (axios.isAxiosError(error) && error.response?.status === 401) {

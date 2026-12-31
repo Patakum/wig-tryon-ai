@@ -73,7 +73,7 @@ export default async function ResultPage({ searchParams }: ResultPageProps) {
       <PageContainer className="p-4">
         <PageHeader
           title="יוצרים את הפאה שלך..."
-          backHref={`/upload?wigId=${wigId}`}
+          backHref={`/upload?wigId=${wigId}`} useHistory
         />
         <ResultLoadingClient
           generationId={generation.id}
@@ -94,7 +94,7 @@ export default async function ResultPage({ searchParams }: ResultPageProps) {
 
   return (
     <PageContainer className="p-4">
-      <PageHeader title="התוצאה שלך" backHref={`/upload?wigId=${wigId}`} />
+      <PageHeader title="התוצאה שלך" backHref={`/upload?wigId=${wigId}`} useHistory />
       <ResultPageClient
         generationId={generation.id}
         wigName={wigName}

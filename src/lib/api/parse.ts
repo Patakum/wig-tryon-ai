@@ -29,6 +29,10 @@ export const favoriteSchema = z.object({
   wigId: z.string().min(1, 'wigId is required'),
 });
 
+export const ratingSchema = z.object({
+  stars: z.number().int().min(1).max(5),
+});
+
 export const historyQuerySchema = z.object({
   cursor: z.string().min(1).optional(),
 });

@@ -52,7 +52,7 @@ export default function ResultPageClient({
           href={whatsappLink}
           target="_blank"
           rel="noreferrer"
-          className="mt-4 inline-flex rounded-full bg-secondary-foreground px-4 py-2 text-sm font-medium text-primary-foreground"
+          className="mt-4 inline-flex rounded-full bg-whatsapp px-4 py-2 text-sm font-medium text-white hover:bg-whatsapp/90"
         >
           שליחת הודעה ב WhatsApp
         </a>

@@ -35,7 +35,11 @@ export default function CartPage() {
             <Link href="/catalog">לקטלוג הפאות</Link>
           </Button>
           {whatsappLink && (
-            <Button asChild size="lg" variant="outline">
+            <Button
+              asChild
+              size="lg"
+              className="bg-whatsapp text-white hover:bg-whatsapp/90"
+            >
               <a href={whatsappLink} target="_blank" rel="noopener noreferrer">
                 WhatsApp
               </a>

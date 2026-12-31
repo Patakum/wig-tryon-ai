@@ -1,9 +1,11 @@
-import type { ComponentProps } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getOptionalUser } from '@/src/lib/api/auth';
 import { isFavorite } from '@/src/services/favorite';
 import { getWig } from '@/src/services/wig';
+import { getWigRating } from '@/src/services/rating';
+import WigRating from '@/src/components/WigRating';
 import WigDetailClient from './WigDetailClient';
 import WigActionButtons from './WigActionButtons';
 import WigGallery from './WigGallery';
@@ -37,8 +39,10 @@ function ProductInfo({
   length,
   material,
   stats,
+  rating,
 }: {
   stats: WigStatsValues;
+  rating: ReactNode;
   name: string;
   description?: string | null;
   wigPrice?: number | string | null;
@@ -52,13 +56,7 @@ function ProductInfo({
 
       <WigStats stats={stats} className="gap-4 text-sm" />
 
-      <div className="flex items-center gap-2 mb-5">
-        <div className="flex items-center gap-1">
-          <span className="text-yellow-400">★</span>
-          <span className="font-semibold text-gray-900">5.0</span>
-        </div>
-        <span className="text-gray-500 text-sm">(57 ביקורות)</span>
-      </div>
+      {rating}
 
       {description && (
         <p className="text-gray-700 text-sm leading-relaxed">
@@ -107,7 +105,14 @@ export default async function WigDetailPage({
     notFound();
   }
 
-  const initialFavorited = user ? await isFavorite(user.id, wig.id) : false;
+  const [initialFavorited, rating] = await Promise.all([
+    user ? isFavorite(user.id, wig.id) : false,
+    getWigRating(wig.id, user?.id),
+  ]);
+  // This visit is recorded after render, so it is added here.
+  const stats = wig.archivedAt
+    ? wig.stats
+    : { ...wig.stats, views: wig.stats.views + 1 };
 
   return (
     <PageContainer className="p-4">
@@ -129,7 +134,15 @@ export default async function WigDetailPage({
         color={wig.color}
         length={wig.length}
         material={wig.material}
-        stats={wig.stats}
+        stats={stats}
+        rating={
+          <WigRating
+            wigId={wig.id}
+            initialRating={rating}
+            isSignedIn={user !== null}
+            disabled={Boolean(wig.archivedAt)}
+          />
+        }
       />
       {!wig.archivedAt && <WigViewTracker wigId={wig.id} />}
       <div className="h-36"></div>

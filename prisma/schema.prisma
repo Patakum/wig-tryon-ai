@@ -30,6 +30,7 @@ model User {
   generations      Generation[]
   feedbacks        Feedback[]
   favorites        Favorite[]
+  wigRatings       WigRating[]
   accounts         Account[]
   sessions         Session[]
   passkeys         Passkey[]
@@ -67,6 +68,7 @@ model Wig {
 
   generations Generation[]
   favorites   Favorite[]
+  ratings     WigRating[]
   photos      WigPhoto[]
 }
 
@@ -93,6 +95,21 @@ model Favorite {
 
   @@unique([userId, wigId])
   @@index([userId, createdAt])
+}
+
+model WigRating {
+  id        String   @id @default(cuid())
+  userId    String
+  wigId     String
+  stars     Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  wig  Wig  @relation(fields: [wigId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, wigId])
+  @@index([wigId])
 }
 
 model BusinessInfo {

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { Input } from '@/src/components/ui/input';
 import { Button } from '@/src/components/ui/button';
 
@@ -16,6 +17,7 @@ type BusinessInfo = {
 };
 
 export function BusinessInfoFormClient() {
+  const router = useRouter();
   const [data, setData] = useState<Partial<BusinessInfo>>({});
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
@@ -74,6 +76,7 @@ export function BusinessInfoFormClient() {
 
       const saved = await res.json();
       setData(saved);
+      router.refresh();
       setMessage({
         type: 'success',
         text: 'Business information saved successfully!',

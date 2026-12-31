@@ -34,7 +34,7 @@ export default async function InstructionsPage({
     <PageContainer className="p-4 h-dvh overflow-hidden">
       <div className="max-w-md mx-auto h-full flex flex-col">
         <div className="fixed top-4 left-4 z-20">
-          <BackButton href={`/wigs/${wigId}`} className={CHIP} />
+          <BackButton href={`/wigs/${wigId}`} useHistory className={CHIP} />
         </div>
 
         <h1 className="text-2xl font-bold mb-8 text-center pt-14">כללים להעלאת תמונה</h1>
