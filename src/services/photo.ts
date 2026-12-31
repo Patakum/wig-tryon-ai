@@ -26,38 +26,8 @@ export async function transferGuestOwnershipToUser(params: {
 }) {
   const { photoResult, generationResult } = await prisma.$transaction(
     async (tx) => {
-      const [claimedPhotoByOtherUser, claimedGenerationByOtherUser] =
-        await Promise.all([
-          tx.photo.findFirst({
-            where: {
-              guestSessionId: params.guestSessionId,
-              userId: {
-                not: null,
-                notIn: [params.userId],
-              },
-            },
-            select: { id: true },
-          }),
-          tx.generation.findFirst({
-            where: {
-              guestSessionId: params.guestSessionId,
-              userId: {
-                not: null,
-                notIn: [params.userId],
-              },
-            },
-            select: { id: true },
-          }),
-        ]);
-
-      if (claimedPhotoByOtherUser || claimedGenerationByOtherUser) {
-        throwApiError(
-          403,
-          'FORBIDDEN',
-          'This guest session is already linked to a different account.',
-        );
-      }
-
+      // The guest cookie outlives sign-in and sign-out, so records already
+      // claimed by another account are left alone and only unclaimed ones move.
       const [photoUpdateResult, generationUpdateResult] = await Promise.all([
         tx.photo.updateMany({
           where: {
