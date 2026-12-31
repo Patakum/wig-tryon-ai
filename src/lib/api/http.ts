@@ -14,10 +14,11 @@ export function ok<T>(data: T, status = 200): Response {
 export function privateImageResponse(
   body: ReadableStream<Uint8Array>,
   contentType: string,
+  cacheControl = 'private, no-store',
 ): Response {
   return new Response(body, {
     headers: {
-      'Cache-Control': 'private, no-store',
+      'Cache-Control': cacheControl,
       'Content-Security-Policy': "default-src 'none'; sandbox",
       'Content-Type': contentType,
       'X-Content-Type-Options': 'nosniff',

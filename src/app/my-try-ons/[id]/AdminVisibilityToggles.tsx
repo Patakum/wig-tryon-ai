@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 
 type Settings = { adminCanSeeSelfie: boolean; adminCanSeeResult: boolean };
 
@@ -12,6 +13,7 @@ const OPTIONS: { key: keyof Settings; label: string }[] = [
 ];
 
 export default function AdminVisibilityToggles({ id, initial }: Props) {
+  const router = useRouter();
   const [settings, setSettings] = useState(initial);
   const [error, setError] = useState<string | null>(null);
 
@@ -32,6 +34,7 @@ export default function AdminVisibilityToggles({ id, initial }: Props) {
       if (!res.ok) {
         throw new Error('Failed to save');
       }
+      router.refresh();
     } catch {
       setSettings(previous);
       setError('לא הצלחנו לשמור את ההגדרה. נסי שוב.');

@@ -22,7 +22,11 @@ export async function GET(_request: Request, context: RouteContext) {
       return notFound('Generation image not available');
     }
 
-    return privateImageResponse(image.body, image.contentType);
+    return privateImageResponse(
+      image.body,
+      image.contentType,
+      'private, max-age=3600',
+    );
   } catch (error) {
     return normalizeErrorToResponse(error, 'Failed to fetch generation image');
   }

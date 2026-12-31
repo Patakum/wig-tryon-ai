@@ -2,11 +2,13 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { Heart } from 'lucide-react';
 import WigCard from '@/src/components/WigCard';
 import type { Wig } from '@/src/types';
 
 export default function FavoritesGrid({ initialWigs }: { initialWigs: Wig[] }) {
+  const router = useRouter();
   const [wigs, setWigs] = useState(initialWigs);
   const [error, setError] = useState<string | null>(null);
 
@@ -25,6 +27,7 @@ export default function FavoritesGrid({ initialWigs }: { initialWigs: Wig[] }) {
       if (!res.ok) {
         throw new Error('Failed to remove favorite');
       }
+      router.refresh();
     } catch {
       setWigs(previous);
       setError('לא הצלחנו להסיר את הפאה מהמועדפים. נסי שוב.');

@@ -6,6 +6,8 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: process.cwd(),
   turbopack: { root: process.cwd() },
   experimental: {
+    // Keeps visited pages in memory; router.refresh() after an action clears it.
+    staleTimes: { dynamic: 300 },
     serverActions: {
       bodySizeLimit: '10mb',
     },

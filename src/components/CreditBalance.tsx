@@ -63,7 +63,7 @@ export default function CreditBalance() {
       >
         <Popover.Trigger
           aria-label={`${title}: ${unlimited ? 'ללא הגבלה' : credits}`}
-          className="fixed bottom-6 right-4 z-40 flex size-14 items-center justify-center rounded-full border border-stone-200 bg-white shadow-lg transition-transform hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-900"
+          className="fixed bottom-36 right-4 z-40 flex size-14 items-center justify-center rounded-full border border-stone-200 bg-white shadow-lg transition-transform hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-900"
         >
           <Coins size={26} aria-hidden="true" className="text-amber-500" />
           <span

@@ -4,12 +4,14 @@ import Logo from '@/src/components/Logo';
 type PageHeaderProps = {
   title: string;
   backHref: string;
+  useHistory?: boolean;
   backLabel?: string;
 };
 
 export default function PageHeader({
   title,
   backHref,
+  useHistory,
   backLabel = 'חזרה',
 }: PageHeaderProps) {
   return (
@@ -17,7 +19,7 @@ export default function PageHeader({
       <Logo />
       <h1 className="text-xl font-semibold text-center">{title}</h1>
       <div className="flex items-center justify-end gap-1">
-        <BackButton href={backHref} label={backLabel} />
+        <BackButton href={backHref} useHistory={useHistory} label={backLabel} />
       </div>
     </header>
   );

@@ -110,7 +110,7 @@ export default function WigDetailClient({
         )}
         <div className="flex items-center justify-center gap-2">
           <Logo />
-          <BackButton href="/catalog" className={CHIP} />
+          <BackButton href="/catalog" useHistory className={CHIP} />
         </div>
       </div>
     </div>

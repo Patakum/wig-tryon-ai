@@ -87,6 +87,7 @@ export default function GenerateButton({
         wigId,
       });
 
+      router.refresh();
       router.push(`/result?id=${res.data.generationId}`);
     } catch (err) {
       if (axios.isAxiosError(err)) {
