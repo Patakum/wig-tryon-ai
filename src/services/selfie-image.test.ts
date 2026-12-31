@@ -57,8 +57,8 @@ describe('normalizeSelfie', () => {
   });
 
   it('checks the upright size, not the stored size, against the minimum', async () => {
-    // Stored 1000x500 rotated => 500x1000: short side 500 < 640.
-    const input = await solid(1000, 500, 128)
+    // Stored 1000x300 rotated => 300x1000: short side 300 < 320.
+    const input = await solid(1000, 300, 128)
       .jpeg()
       .withMetadata({ orientation: 6 })
       .toBuffer();
@@ -70,7 +70,7 @@ describe('normalizeSelfie', () => {
   });
 
   it('rejects images that are too small', async () => {
-    const input = await solid(400, 400, 128).jpeg().toBuffer();
+    const input = await solid(300, 300, 128).jpeg().toBuffer();
 
     await expect(normalizeSelfie(input)).rejects.toMatchObject({
       code: 'PHOTO_TOO_SMALL',

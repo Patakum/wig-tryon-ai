@@ -3,8 +3,7 @@ import Logo from '@/src/components/Logo';
 
 type PageHeaderProps = {
   title: string;
-  /** Custom back destination; omit to go back in history. */
-  backHref?: string;
+  backHref: string;
   backLabel?: string;
 };
 

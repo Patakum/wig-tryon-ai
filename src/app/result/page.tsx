@@ -94,7 +94,7 @@ export default async function ResultPage({ searchParams }: ResultPageProps) {
 
   return (
     <PageContainer className="p-4">
-      <PageHeader title="התוצאה שלך" backHref={`upload?wigId=${wigId}`} />
+      <PageHeader title="התוצאה שלך" backHref={`/upload?wigId=${wigId}`} />
       <ResultPageClient
         generationId={generation.id}
         wigName={wigName}

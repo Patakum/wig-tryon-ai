@@ -2,6 +2,7 @@ import sharp from 'sharp';
 import { prisma } from '@/src/lib/prisma';
 import { uploadWigFromBuffer } from '@/src/lib/cloudinary-utils';
 import { throwApiError } from '@/src/lib/api/errors';
+import { toWigCard, WIG_CARD_SELECT } from '@/src/services/wig-card';
 
 export const MAX_WIG_IMAGE_BYTES = 10 * 1024 * 1024;
 const ALLOWED_IMAGE_FORMATS = new Set(['jpeg', 'png', 'webp']);
@@ -56,11 +57,42 @@ export async function createWig(data: {
 }
 
 export async function getLatestWigs(limit = 8) {
-  return prisma.wig.findMany({
+  const wigs = await prisma.wig.findMany({
     where: { archivedAt: null },
     orderBy: { createdAt: 'desc' },
     take: limit,
-    select: { id: true, name: true, imageUrl: true, price: true },
+    select: WIG_CARD_SELECT,
+  });
+
+  return wigs.map(toWigCard);
+}
+
+export async function getMostLikedWigs(limit = 5) {
+  const wigs = await prisma.wig.findMany({
+    where: { archivedAt: null },
+    orderBy: [{ favorites: { _count: 'desc' } }, { createdAt: 'desc' }],
+    take: limit,
+    select: WIG_CARD_SELECT,
+  });
+
+  return wigs.map(toWigCard);
+}
+
+export async function getCheapestWigs(limit = 4) {
+  const wigs = await prisma.wig.findMany({
+    where: { archivedAt: null, price: { not: null } },
+    orderBy: [{ price: 'asc' }, { createdAt: 'desc' }],
+    take: limit,
+    select: WIG_CARD_SELECT,
+  });
+
+  return wigs.map(toWigCard);
+}
+
+export async function recordWigView(wigId: string) {
+  await prisma.wig.updateMany({
+    where: { id: wigId, archivedAt: null },
+    data: { viewCount: { increment: 1 } },
   });
 }
 
@@ -96,6 +128,9 @@ export async function getWig(wigId: string) {
       color: true,
       length: true,
       material: true,
+      viewCount: true,
+      generationCount: true,
+      _count: { select: { favorites: true } },
     },
   });
 
@@ -109,7 +144,17 @@ export async function getWig(wigId: string) {
       ? wig.photos
       : [{ id: 'main', imageUrl: wig.imageUrl }];
 
-  return { ...wig, photos };
+  const { viewCount, generationCount, _count, ...details } = wig;
+
+  return {
+    ...details,
+    photos,
+    stats: {
+      views: viewCount,
+      generations: generationCount,
+      likes: _count.favorites,
+    },
+  };
 }
 
 export async function getWigOrThrow(wigId: string) {

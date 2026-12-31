@@ -12,7 +12,15 @@ import {
   searchWigs,
 } from '@/src/services/catalog';
 
-const wig = (id: string) => ({ id, name: id, imageUrl: 'u', price: 1 });
+const wig = (id: string) => ({
+  id,
+  name: id,
+  imageUrl: 'u',
+  price: 1,
+  viewCount: 0,
+  generationCount: 0,
+  _count: { favorites: 0 },
+});
 
 describe('catalog query parsing', () => {
   it('applies defaults and trims the search text', () => {

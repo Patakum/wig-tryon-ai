@@ -17,7 +17,7 @@ export default function HeroSection() {
         alt="Model wearing wig"
         width={400}
         height={500}
-        className="w-full h-auto object-cover"
+        className="aspect-7/10 h-auto w-full object-cover object-bottom"
         priority
       />
 
@@ -29,29 +29,26 @@ export default function HeroSection() {
         <MainNav variant="full" />
       </div>
 
-      {/* Soft dark fade behind the headline only, so white text stays readable
-          on any photo without dimming the nav icons above it. */}
+      {/* Dark fades keep the white icons and headline readable on any photo. */}
       <div
         aria-hidden="true"
-        className="absolute inset-x-0 top-0 z-0 h-[48%] bg-[radial-gradient(ellipse_at_72%_40%,rgba(0,0,0,0.62)_0%,rgba(0,0,0,0.35)_40%,transparent_72%)]"
+        className="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-black/45 to-transparent"
       />
 
-      <div className="absolute top-[14%] right-4 z-10 max-w-[64%]">
-        <h1 className="text-2xl md:text-5xl font-bold leading-snug text-white drop-shadow-md">
-          תנסי פאה על עצמך,
-          <br />
-          אל תחכי עד שתגיעי לחנות
+      <div className="absolute inset-x-0 bottom-0 z-10 flex flex-col items-center gap-5 bg-gradient-to-t from-black/80 via-black/50 to-transparent px-6 pt-28 pb-8 text-center">
+        <h1 className="text-white drop-shadow-md">
+          <span className="block text-3xl font-bold leading-tight md:text-5xl">
+            תנסי פאה על עצמך
+          </span>
+          <span className="mt-2 block text-lg font-light text-white/90 md:text-2xl">
+            אל תחכי עד שתגיעי לחנות
+          </span>
         </h1>
-      </div>
 
-      <Button
-        asChild
-        variant="default"
-        size="lg"
-        className="absolute bottom-12 right-4 z-10"
-      >
-        <Link href="/catalog">TRY WIG</Link>
-      </Button>
+        <Button asChild variant="default" size="lg" className="w-full max-w-xs">
+          <Link href="/catalog">TRY WIG</Link>
+        </Button>
+      </div>
     </section>
   );
 }

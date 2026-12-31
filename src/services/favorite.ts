@@ -1,5 +1,6 @@
 import { prisma } from '@/src/lib/prisma';
 import { getWigOrThrow } from '@/src/services/wig';
+import { toWigCard, WIG_CARD_SELECT } from '@/src/services/wig-card';
 
 export async function addFavorite(userId: string, wigId: string) {
   await getWigOrThrow(wigId);
@@ -28,10 +29,8 @@ export async function getFavoriteWigs(userId: string) {
   const favorites = await prisma.favorite.findMany({
     where: { userId, wig: { archivedAt: null } },
     orderBy: { createdAt: 'desc' },
-    select: {
-      wig: { select: { id: true, name: true, imageUrl: true, price: true } },
-    },
+    select: { wig: { select: WIG_CARD_SELECT } },
   });
 
-  return favorites.map((favorite) => favorite.wig);
+  return favorites.map((favorite) => toWigCard(favorite.wig));
 }

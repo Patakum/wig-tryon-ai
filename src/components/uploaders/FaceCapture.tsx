@@ -20,8 +20,8 @@ const OVAL = {
 
 const VIDEO_CONSTRAINTS: MediaTrackConstraints = {
   facingMode: 'user',
-  width: 640,
-  height: 480,
+  width: { ideal: 1920 },
+  height: { ideal: 1440 },
 };
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -206,6 +206,9 @@ export default function FaceCapture({ onCapture }: FaceCaptureProps) {
         <Webcam
           ref={webcamRef}
           screenshotFormat="image/jpeg"
+          screenshotQuality={0.95}
+          // Without this the photo is only as large as the on-screen preview.
+          forceScreenshotSourceSize
           videoConstraints={VIDEO_CONSTRAINTS}
           className="w-full transform-[scaleX(-1)]"
         />

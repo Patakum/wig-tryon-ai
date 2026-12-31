@@ -1,4 +1,6 @@
 import Link from 'next/link';
+import { ChevronLeft } from 'lucide-react';
+import { Button } from '@/src/components/ui/button';
 
 interface SectionHeaderProps {
   title: string;
@@ -15,12 +17,12 @@ export default function SectionHeader({
         {title}
       </h2>
       {viewAllLink && (
-        <Link
-          href={viewAllLink}
-          className="text-xs text-center font-semibold text-stone-700 transition-colors hover:text-stone-900"
-        >
-          לראות את כל המוצרים
-        </Link>
+        <Button asChild size="sm" className="shrink-0">
+          <Link href={viewAllLink}>
+            לראות את כל המוצרים
+            <ChevronLeft aria-hidden="true" />
+          </Link>
+        </Button>
       )}
     </header>
   );

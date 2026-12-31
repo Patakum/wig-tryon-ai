@@ -20,7 +20,7 @@ describe('evaluatePhotoQuality', () => {
   });
 
   it('blocks small images and extreme brightness', () => {
-    expect(codes({ ...good, width: 500, face: undefined })).toEqual([
+    expect(codes({ ...good, width: 300, face: undefined })).toEqual([
       'block:too_small',
     ]);
     expect(codes({ ...good, meanLuminance: 10 })).toEqual(['block:too_dark']);

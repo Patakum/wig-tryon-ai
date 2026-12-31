@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '@/src/lib/prisma';
+import { toWigCard, WIG_CARD_SELECT } from '@/src/services/wig-card';
+import type { Wig } from '@/src/types';
 
 export const CATALOG_PAGE_SIZE = 12;
 
@@ -30,15 +32,8 @@ export const catalogQuerySchema = z
 
 export type CatalogQuery = z.infer<typeof catalogQuerySchema>;
 
-export type CatalogItem = {
-  id: string;
-  name: string;
-  imageUrl: string;
-  price: number | null;
-};
-
 export type CatalogPage = {
-  items: CatalogItem[];
+  items: Wig[];
   nextCursor: string | null;
 };
 
@@ -100,11 +95,11 @@ export async function searchWigs(
     orderBy: orderByFor(query.sort),
     take: limit + 1,
     ...(query.cursor ? { cursor: { id: query.cursor }, skip: 1 } : {}),
-    select: { id: true, name: true, imageUrl: true, price: true },
+    select: WIG_CARD_SELECT,
   });
 
   const hasMore = rows.length > limit;
-  const items = hasMore ? rows.slice(0, limit) : rows;
+  const items = (hasMore ? rows.slice(0, limit) : rows).map(toWigCard);
 
   return {
     items,

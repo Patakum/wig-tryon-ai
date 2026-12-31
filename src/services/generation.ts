@@ -419,6 +419,7 @@ async function runFakeGeneration(generationId: string): Promise<void> {
         resultPublicId: publicId,
         failureReason: null,
         status: 'completed',
+        wig: { update: { generationCount: { increment: 1 } } },
       },
     });
   } catch (err) {
@@ -527,6 +528,7 @@ Anything worn on the head is worn over the wig. Photorealistic result.`;
         resultPublicId,
         failureReason: null,
         status: 'completed',
+        wig: { update: { generationCount: { increment: 1 } } },
       },
     });
   } catch (err) {
